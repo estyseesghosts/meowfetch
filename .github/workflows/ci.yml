@@ -2,6 +2,9 @@ name: CI
 
 on: [push, pull_request, workflow_dispatch]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     strategy:
@@ -17,3 +20,49 @@ jobs:
       - run: cargo +stable test --locked
       - run: cargo +stable build --locked --release
       - run: cargo +stable run --locked --release -- --no-color
+      - name: Package release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: package
+        shell: bash
+        run: |
+          target="$(rustc +stable -vV | sed -n 's/^host: //p')"
+          binary=meowfetch
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            binary=meowfetch.exe
+          fi
+          asset="meowfetch-${GITHUB_REF_NAME}-${target}.tar.gz"
+          tar -czf "$asset" -C target/release "$binary"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+      - name: Upload release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: meowfetch-${{ matrix.os }}
+          path: ${{ steps.package.outputs.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create checksums
+        run: cd assets && sha256sum meowfetch-* > SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" \
+              --title "meowfetch $tag" --generate-notes
+          fi

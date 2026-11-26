@@ -79,7 +79,8 @@ startup changes are intentionally outside the initial scope.
 Releases use date-and-commit tags in the form `vYY-MM-xxxxxx`, where `YY` and
 `MM` come from the commit date and `xxxxxx` is the six-character commit SHA.
 The Cargo package version stays fixed because Cargo manifests require semantic
-versioning.
+versioning. Pushing a `v*` tag runs the checks, then publishes Windows and Linux
+archives with a `SHA256SUMS` file to the matching GitHub release.
 
 ## Verification
 
